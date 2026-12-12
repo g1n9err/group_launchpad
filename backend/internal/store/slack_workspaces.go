@@ -148,6 +148,25 @@ func (r *Repo) GroupHasWorkspaceOwner(ctx context.Context, groupID uuid.UUID) (b
 	return owned, err
 }
 
+// Legacy connections were recorded by auth.test without encrypted credentials.
+// Only an explicit assignment or an already provisioned group can use them.
+func (r *Repo) GroupLegacySlackTeam(ctx context.Context, groupID uuid.UUID) (string, error) {
+	var teamID string
+	err := r.pool.QueryRow(ctx, `SELECT COALESCE(min(i.account_identifier),'')
+		FROM groups g JOIN integrations i ON i.provider='slack'
+		  AND i.workspace_owner_id IS NOT DISTINCT FROM g.workspace_owner_id
+		WHERE g.id=$1 AND (g.slack_integration_id=i.id OR (
+		  g.slack_integration_id IS NULL AND EXISTS (
+		    SELECT 1 FROM group_resources r WHERE r.group_id=g.id
+		    AND r.provider='slack' AND r.resource_type='channel' AND r.status='active')))
+		AND NOT EXISTS (SELECT 1 FROM integration_credentials c WHERE c.integration_id=i.id)
+		HAVING count(*)=1`, groupID).Scan(&teamID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return teamID, err
+}
+
 func (r *Repo) ListGroupSlackWorkspaceAssignments(ctx context.Context) ([]coreintegrations.GroupSlackWorkspaceAssignment, error) {
 	owner, scoped := core.WorkspaceOwner(ctx)
 	rows, err := r.pool.Query(ctx, `SELECT g.id, g.slack_integration_id, COALESCE(NULLIF(i.team_name,''),i.account_identifier,'Default Slack workspace')

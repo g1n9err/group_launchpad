@@ -8,6 +8,7 @@ import { navigate } from "../lib/router";
 export function AccountPage() {
   const { t } = useSettings();
   const user = useAuthUser();
+  const username = user?.username ?? user?.email;
   const [loggingOut, setLoggingOut] = useState(false);
 
   async function logout() {
@@ -29,15 +30,15 @@ export function AccountPage() {
       <PageTitle title={t("account.title")} sub={t("account.passwordNote")} />
       <Card className="account-card p-6 sm:p-8">
         <div className="flex flex-wrap items-center gap-4 border-b border-border pb-6">
-          <span className="account-avatar" aria-hidden="true">{(user?.email?.[0] ?? "G").toLocaleUpperCase()}</span>
+          <span className="account-avatar" aria-hidden="true">{(username?.[0] ?? "G").toLocaleUpperCase()}</span>
           <div className="min-w-0 flex-1">
-            <h2 className="text-xl font-bold text-text">{user?.email ?? t("account.roleValue")}</h2>
+            <h2 className="text-xl font-bold text-text">{username ?? t("account.roleValue")}</h2>
             <p className="mt-1 text-sm text-muted">{t(roleKey)}</p>
           </div>
           <StatusBadge status={user ? "connected" : "disconnected"} t={t} />
         </div>
         <dl className="account-details">
-          <div><dt>{t("account.username")}</dt><dd>{user?.email ?? "—"}</dd></div>
+          <div><dt>{t("account.username")}</dt><dd>{username ?? "—"}</dd></div>
           <div><dt>{t("account.role")}</dt><dd>{user ? t(roleKey) : t("account.locked")}</dd></div>
           <div><dt>{t("account.access")}</dt><dd>{t(user ? "account.signedIn" : "account.locked")}</dd></div>
         </dl>

@@ -5,6 +5,7 @@ package transport_test
 // by the labeled fake gateway in integrations_fake_test.go.
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -96,6 +97,37 @@ func TestGoogleFlowCallbackAndStatusEndToEnd(t *testing.T) {
 	scopes, ok := body["scopes"].([]any)
 	if !ok || len(scopes) != len(integrations.GoogleScopes) {
 		t.Errorf("scopes = %v", body["scopes"])
+	}
+}
+
+func TestGoogleBrowserCallbackCompletesPopup(t *testing.T) {
+	srv := newApp(t)
+	response := rawGet(t, srv, "/api/integrations/google/connect")
+	location, err := url.Parse(response.Header.Get("Location"))
+	response.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := http.NewRequest(http.MethodGet, srv.URL+"/api/integrations/google/callback?code=test-code&state="+location.Query().Get("state"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Accept", "text/html")
+	response, err = srv.Client().Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != http.StatusOK || !strings.Contains(response.Header.Get("Content-Type"), "text/html") ||
+		!strings.Contains(string(body), "launchpad-google-connected") || !strings.Contains(string(body), "window.close()") {
+		t.Fatalf("unexpected popup callback response: status %d, body %s", response.StatusCode, body)
+	}
+	if strings.Contains(string(body), "coordinator@test.example") {
+		t.Fatal("popup completion message exposed account details")
 	}
 }
 

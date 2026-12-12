@@ -808,7 +808,7 @@ export interface components {
          */
         UserRole: "admin" | "coordinator" | "lecturer" | "ta" | "student";
         LoginInput: {
-            /** Format: email */
+            /** @description Account email address or the reserved administrator username. */
             email: string;
             password: string;
         };
@@ -829,6 +829,8 @@ export interface components {
              * @description the account email; absent for the shared Basic coordinator identity
              */
             email?: string;
+            /** @description Reserved login name for the dedicated administrator account. */
+            username?: string;
             role: components["schemas"]["UserRole"];
             /** @description true when authenticated through the legacy coordinator Basic flow */
             viaBasic?: boolean;

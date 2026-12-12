@@ -165,6 +165,75 @@ test("coordinator can register from the sign-in screen and starts a private sess
   expect(await storageSnapshot(page)).toBe("");
 });
 
+test("an existing roster email can register a private site account", async ({ page }) => {
+  await openApp(page, "#/signup");
+  await page.locator("#signup-name").fill("Roster member signup");
+  await page.locator("#signup-email").fill(rosterStudent);
+  await page.locator("#signup-password").fill("roster-member-password-123");
+  await page.locator("#signup-confirmation").fill("roster-member-password-123");
+  await page.locator(".login-submit").click();
+  await expect(page).toHaveURL(/#\/overview/, { timeout: 10_000 });
+  await page.goto(`${baseURL}/#/groups`);
+  await expect(page.getByRole("link", { name: alphaGroup, exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: betaGroup, exact: true })).toHaveCount(0);
+});
+
+for (const width of [320, 390, 768]) {
+  test(`mobile navigation stays within a ${width}px viewport`, async ({ page }) => {
+    await signIn(page, accounts.coordinator.email, accounts.coordinator.password);
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(`${baseURL}/#/groups`);
+    const menu = page.locator("#mobile-navigation");
+    const toggle = page.locator(".mobile-menu-toggle");
+    await expect(toggle).toBeVisible();
+    await expect(menu).toBeHidden();
+    const contentTop = await page.locator("#main-content").evaluate((el) => el.getBoundingClientRect().top);
+    for (const language of ["English", "Հայերեն", "Русский"]) {
+      await toggle.click();
+      await expect(menu).toBeVisible();
+      await expect(menu).toHaveJSProperty("open", true);
+      await expect(menu.locator(".mobile-drawer-close")).toBeFocused();
+      expect(await page.locator("#main-content").evaluate((el) => el.getBoundingClientRect().top)).toBe(contentTop);
+      expect(await page.evaluate(() => document.body.style.overflow)).toBe("hidden");
+      if (width === 390 && language === "English") {
+        await page.screenshot({ path: test.info().outputPath("mobile-drawer.png"), animations: "disabled" });
+        for (let index = 0; index < 20; index++) {
+          await page.keyboard.press("Tab");
+          expect(await menu.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+        }
+        await menu.getByRole("button", { name: "Light mode", exact: true }).click();
+        await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+        await page.screenshot({ path: test.info().outputPath("mobile-drawer-light.png"), animations: "disabled" });
+        await menu.getByRole("button", { name: "Dark mode", exact: true }).click();
+      }
+      await menu.getByRole("combobox").click();
+      await page.getByRole("option", { name: language, exact: true }).click();
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeHidden();
+      await expect(toggle).toBeFocused();
+    }
+    await toggle.click();
+    await page.mouse.click(width - 8, 420);
+    await expect(menu).toBeHidden();
+    await expect(toggle).toBeFocused();
+    expect(await page.evaluate(() => document.body.style.overflow)).toBe("");
+    await toggle.click();
+    await menu.locator('a[href="#/groups"]').click();
+    await expect(menu).toBeHidden();
+    await toggle.click();
+    await menu.locator('a[href="#/students"]').click();
+    await expect(page).toHaveURL(/#\/students/);
+    await expect(menu).toBeHidden();
+    expect(await page.locator("header").evaluate((el) => el.getBoundingClientRect().height)).toBeLessThan(80);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
+    await toggle.click();
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await expect(menu).toBeHidden();
+    expect(await page.evaluate(() => document.body.style.overflow)).toBe("");
+  });
+}
+
 test("coordinator login: full navigation, Bearer header, token only in memory", async ({ page }) => {
   const authHeaders: string[] = [];
   page.on("request", (req) => {
@@ -184,6 +253,20 @@ test("coordinator login: full navigation, Bearer header, token only in memory", 
   // …but the token never persisted anywhere in browser storage.
   const persisted = await storageSnapshot(page);
   expect(persisted).toBe("");
+});
+
+test("dedicated administrator can sign in with its username", async ({ page }) => {
+  const password = "administrator-fixture-password-123";
+  const token = await apiLogin(accounts.admin.email, accounts.admin.password);
+  await createUser(token, "administrator@launchpad.internal", password, "admin");
+  const login = page.waitForResponse((response) => response.url() === `${apiURL}/api/auth/login`);
+  await signIn(page, "administrator", password);
+  const session = await (await login).json();
+  expect(session.user).toMatchObject({ role: "admin", username: "administrator" });
+  await page.goto(`${baseURL}/#/account`);
+  await expect(page.getByRole("heading", { name: "administrator", exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "administrator", exact: true })).toBeVisible();
 });
 
 test("launch details follow the locale and the logo opens Home on desktop and mobile", async ({ page }) => {
@@ -373,6 +456,37 @@ test("general announcements target all channels in the selected group", async ({
   await page.getByLabel("Message").fill("Group wide update");
   await page.getByRole("button", { name: "Schedule announcement" }).click();
   await expect(page.getByText("Announcement scheduled.")).toBeVisible();
+});
+
+test("Google connection opens a popup and refreshes accounts on completion", async ({ page, context }) => {
+  let connected = false;
+  await page.route(`${apiURL}/api/integrations/google/status`, (route) => route.fulfill({
+    json: { status: connected ? "connected" : "disconnected", ...(connected ? { accountEmail: "popup@fixture.test" } : {}) },
+  }));
+  await page.route(`${apiURL}/api/integrations/google/workspaces`, (route) => route.fulfill({
+    json: { data: connected ? [{ id: "fixture-account", accountEmail: "popup@fixture.test", status: "connected" }] : [] },
+  }));
+  await page.route(`${apiURL}/api/integrations/google/connect`, (route) => {
+    expect(route.request().headers().authorization).toMatch(/^Bearer /);
+    return route.fulfill({ json: { url: "https://accounts.google.com/fixture-consent" } });
+  });
+  // Local fixtures exercise the popup handoff without contacting Google.
+  await context.route("https://accounts.google.com/fixture-consent", (route) => route.fulfill({
+    contentType: "text/html", body: `<script>location.replace(${JSON.stringify(`${apiURL}/api/integrations/google/callback?fixture=true`)})</script>`,
+  }));
+  await context.route(`${apiURL}/api/integrations/google/callback?fixture=true`, (route) => {
+    connected = true;
+    return route.fulfill({ contentType: "text/html", body: '<script>window.opener.postMessage({type:"launchpad-google-connected"},"*");window.close()</script>' });
+  });
+  await signIn(page, accounts.coordinator.email, accounts.coordinator.password);
+  await page.goto(`${baseURL}/#/integrations`);
+  const popupOpened = page.waitForEvent("popup");
+  await page.getByRole("button", { name: "Connect a Google account" }).click();
+  const popup = await popupOpened;
+  await expect.poll(() => popup.isClosed()).toBe(true);
+  await expect(page).toHaveURL(`${baseURL}/#/integrations`);
+  await expect(page.getByText("popup@fixture.test").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Connect a Google account" })).toBeEnabled();
 });
 
 test("workspace selection on Overview filters the group list and persists across pages", async ({ page }) => {

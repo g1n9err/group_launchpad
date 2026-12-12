@@ -93,9 +93,9 @@ function AuditHistory({ authorization, groupId, onUnauthorized, refreshFeed }: {
   }, [authorization, groupId, onUnauthorized, refreshFeed, reload]);
 
   useEffect(() => {
-    if (queueState !== "queued") return;
+    if (queueState !== "queued" && queueState !== "delayed") return;
     const interval = window.setInterval(() => setReload((value) => value + 1), 3000);
-    const timeout = window.setTimeout(() => setQueueState("delayed"), 190_000);
+    const timeout = queueState === "queued" ? window.setTimeout(() => setQueueState("delayed"), 190_000) : undefined;
     return () => {
       window.clearInterval(interval);
       window.clearTimeout(timeout);

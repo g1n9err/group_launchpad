@@ -863,6 +863,9 @@ type AuthUser struct {
 	// UserId absent for the shared Basic coordinator account
 	UserId *openapi_types.UUID `json:"userId,omitempty"`
 
+	// Username Reserved login name for the dedicated administrator account.
+	Username *string `json:"username,omitempty"`
+
 	// ViaBasic true when authenticated through the legacy coordinator Basic flow
 	ViaBasic *bool `json:"viaBasic,omitempty"`
 }
@@ -1195,8 +1198,9 @@ type LaunchStepStatus string
 
 // LoginInput defines model for LoginInput.
 type LoginInput struct {
-	Email    openapi_types.Email `json:"email"`
-	Password string              `json:"password"`
+	// Email Account email address or the reserved administrator username.
+	Email    string `json:"email"`
+	Password string `json:"password"`
 }
 
 // Notification defines model for Notification.

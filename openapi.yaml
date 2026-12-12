@@ -1597,7 +1597,7 @@ components:
       properties:
         email:
           type: string
-          format: email
+          description: Account email address or the reserved administrator username.
         password:
           type: string
           minLength: 1
@@ -1629,6 +1629,9 @@ components:
           type: string
           format: email
           description: the account email; absent for the shared Basic coordinator identity
+        username:
+          type: string
+          description: Reserved login name for the dedicated administrator account.
         role:
           $ref: "#/components/schemas/UserRole"
         viaBasic:

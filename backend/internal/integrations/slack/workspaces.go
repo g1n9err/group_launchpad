@@ -29,6 +29,20 @@ func (r *WorkspaceResolver) ForGroup(ctx context.Context, groupID uuid.UUID) (co
 	if err != nil {
 		return nil, err
 	}
+	// Older groups used the server token before workspace assignments existed.
+	// Verify both the stored owner relationship and the live token's team before
+	// using that token for a migrated group.
+	if legacy, ok := r.repo.(interface {
+		GroupLegacySlackTeam(context.Context, uuid.UUID) (string, error)
+	}); ok && r.fallback != nil {
+		teamID, err := legacy.GroupLegacySlackTeam(ctx, groupID)
+		if err != nil {
+			return nil, err
+		}
+		if teamID != "" {
+			return r.legacyForTeam(ctx, teamID)
+		}
+	}
 	if !assigned {
 		if scoped, ok := r.repo.(interface {
 			GroupHasWorkspaceOwner(context.Context, uuid.UUID) (bool, error)
@@ -70,7 +84,7 @@ func (r *WorkspaceResolver) ForTeam(ctx context.Context, teamID string) (coreint
 			continue
 		}
 		if len(workspace.Scopes) == 0 && r.fallback != nil {
-			return r.fallback, nil
+			return r.legacyForTeam(ctx, teamID)
 		}
 		if r.cipher == nil {
 			return nil, fmt.Errorf("Slack credential encryption is unavailable")
@@ -85,10 +99,21 @@ func (r *WorkspaceResolver) ForTeam(ctx context.Context, teamID string) (coreint
 		}
 		return NewGateway(token), nil
 	}
-	if r.fallback != nil {
-		return r.fallback, nil
+	return r.legacyForTeam(ctx, teamID)
+}
+
+func (r *WorkspaceResolver) legacyForTeam(ctx context.Context, teamID string) (coreintegrations.SlackGateway, error) {
+	if r.fallback == nil || teamID == "" {
+		return nil, fmt.Errorf("Slack workspace is not installed")
 	}
-	return nil, fmt.Errorf("Slack workspace is not installed")
+	workspace, err := r.fallback.AuthTest(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if workspace.TeamID != teamID {
+		return nil, fmt.Errorf("server Slack token does not match the requested workspace")
+	}
+	return r.fallback, nil
 }
 
 type AnnouncementResolver struct{ Workspaces *WorkspaceResolver }

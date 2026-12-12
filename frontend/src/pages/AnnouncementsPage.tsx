@@ -120,6 +120,12 @@ function GroupAnnouncements({ groupId, groupName, authorization, onUnauthorized,
 
   useEffect(() => () => submission.current?.abort(), []);
 
+  useEffect(() => {
+    if (!items?.some((item) => item.status === "scheduled" || item.status === "publishing")) return;
+    const interval = window.setInterval(() => setReload((value) => value + 1), 3000);
+    return () => window.clearInterval(interval);
+  }, [items]);
+
   // Prefill the send time to "now + 15 minutes" so the field never starts
   // empty and the exact date AND time are one click away.
   useEffect(() => {

@@ -53,10 +53,12 @@ export function LoginPage({ passwordReset = false }: { passwordReset?: boolean }
           </div>
           {passwordReset && <p role="status" className="mt-3 text-sm text-text">{t("recovery.saved")}</p>}
           <form onSubmit={onSubmit} className="login-form">
-            <label htmlFor="login-email">{t("login.email")}</label>
+            <label htmlFor="login-email">{t("login.identifier")}</label>
             <input
               id="login-email"
-              type="email"
+              type="text"
+              autoCapitalize="none"
+              spellCheck={false}
               value={email}
               onChange={(event) => setEmail(event.target.value)}
               autoComplete="username"

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, apiUrl, type GroupCreate, type Group } from "./api";
+import { api, type GroupCreate, type Group } from "./api";
 
 // Data hooks: the typed openapi-fetch client enforces the API contract at
 // compile time — if openapi.yaml changes, `npm run gen` regenerates schema.d.ts
@@ -103,6 +103,3 @@ export function groupOnboardingOptions(groupId: string | undefined) {
 export function useGroupOnboarding(groupId: string | undefined, enabled = true) {
   return useQuery({ ...groupOnboardingOptions(groupId), enabled: enabled && groupId !== undefined });
 }
-
-// Browser-navigation URL that starts the Google OAuth flow on the API origin.
-export const googleConnectUrl = () => apiUrl("/api/integrations/google/connect");

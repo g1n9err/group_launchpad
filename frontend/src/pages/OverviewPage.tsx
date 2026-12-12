@@ -78,7 +78,7 @@ function OverviewContent() {
       <Card className="flex flex-wrap items-center justify-between gap-4 p-4">
         <div><h2 className="text-sm font-semibold text-text">{t("workspace.selector")}</h2>
           <p className="mt-1 text-xs text-muted">{t("workspace.scopeHint")}</p></div>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
           {workspaceScope.workspacesFailed ? (
             <a href="#/integrations" className="rounded-full border border-border bg-warn-bg px-3 py-1 text-xs font-semibold text-warn-text">
               {t("workspace.loadFailed")}
@@ -88,7 +88,7 @@ function OverviewContent() {
               {t("integrations.connectedSlackWorkspaces", { count: workspaceScope.workspacesPending ? "…" : workspaceScope.workspaces.length })}
             </span>
           )}
-          <select aria-label={t("workspace.selector")} className="min-h-10 min-w-64 rounded-md border border-border bg-surface px-3 text-sm text-text"
+          <select aria-label={t("workspace.selector")} className="min-h-10 w-full min-w-0 rounded-md border border-border bg-surface px-3 text-sm text-text sm:w-64"
             value={workspaceScope.selectedWorkspaceId} disabled={workspaceScope.workspacesPending || workspaceScope.assignmentsPending}
             onChange={(event) => workspaceScope.setSelectedWorkspaceId(event.target.value)}>
             <option value="">{t("workspace.all")}</option>

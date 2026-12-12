@@ -68,7 +68,7 @@ func run() error {
 	groupsSvc := groups.New(repo)
 	googleSvc := google.NewAuthService(cfg, repo, logger)
 	slackSvc, slackChannelsSvc := newSlackServices(cfg, repo)
-	var slackCipher *secrets.Cipher
+	var slackCipher integrations.TokenCipher
 	if cfg.TokenEncryptionKey != "" {
 		slackCipher, err = secrets.New(cfg.TokenEncryptionKey)
 		if err != nil {

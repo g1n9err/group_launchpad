@@ -2,13 +2,14 @@ import { auditNotificationLines } from "../lib/auditDetail";
 // App shell: sidebar + header + footer + routed content. Modular pieces —
 // header and footer are isolated components, easy to modify or remove.
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useSettings } from "../i18n";
+import { LANGUAGE_LABELS, LANGUAGES, useSettings, type Lang } from "../i18n";
 import { useRoute } from "../lib/router";
 import { api } from "../lib/api";
 import { isUnlocked, onAuthChange, useAuthUser } from "../lib/auth";
 import { HomeLogo } from "./HomeLogo";
+import { AppSelect } from "./AppSelect";
 import { CoordinatorSessionControl, useCoordinatorLock } from "./auth";
 import {
   IconAnnouncements,
@@ -25,6 +26,7 @@ import {
   IconSettings,
   IconSearch,
   IconMoon,
+  IconGlobe,
   IconSun,
   IconStudents,
 } from "./icons";
@@ -77,9 +79,6 @@ function Navigation({ mobile = false }: { mobile?: boolean }) {
   const visibleNav = isStaff ? NAV : user?.role === "lecturer" || user?.role === "ta"
     ? NAV.filter(({ page }) => page === "groups") : [];
   const matchingPages = visibleNav.filter(({ key }) => t(key).toLocaleLowerCase().includes(query));
-  const sections = mobile
-    ? [{ key: "nav.workspace" as const, pages: visibleNav.map(({ page }) => page) }]
-    : NAV_SECTIONS;
 
   return (
     <nav aria-label={t("nav.primary")} className={mobile ? "mobile-nav" : "flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-5"}>
@@ -94,12 +93,12 @@ function Navigation({ mobile = false }: { mobile?: boolean }) {
           </label>
         </>
       )}
-      {sections.map((section) => {
+      {NAV_SECTIONS.map((section) => {
         const items = (section.pages.map((page) => visibleNav.find((item) => item.page === page)!).filter(Boolean))
           .filter(({ key }) => !query || t(key).toLocaleLowerCase().includes(query));
         if (!items.length) return null;
-        return <div key={section.key} className={mobile ? "contents" : "mb-5"}>
-        {!mobile && <p className="app-sidebar-section mb-1 px-2 pt-1">{t(section.key)}</p>}
+        return <div key={section.key} className={mobile ? "mobile-nav-section" : "mb-5"}>
+        <p className={mobile ? "mobile-nav-heading" : "app-sidebar-section mb-1 px-2 pt-1"}>{t(section.key)}</p>
         {items.map(({ page, icon: Icon, key }) => {
         const active = route.page === page || (page === "groups" && route.page === "group-details");
         const desktopClass = `app-nav-link flex min-h-11 items-center gap-3 border-l-2 px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-rail-accent
@@ -107,7 +106,7 @@ function Navigation({ mobile = false }: { mobile?: boolean }) {
         return (
           <a key={page} href={page === "home" ? "#/" : `#/${page}`}
             aria-current={active ? "page" : undefined} className={mobile ? "mobile-nav-link" : desktopClass}>
-            <Icon className={mobile ? "h-4 w-4" : active ? "h-[1.1rem] w-[1.1rem] text-rail-accent" : "h-[1.1rem] w-[1.1rem]"} />
+            <Icon className={mobile ? "h-5 w-5" : active ? "h-[1.1rem] w-[1.1rem] text-rail-accent" : "h-[1.1rem] w-[1.1rem]"} />
             <span>{t(key)}</span>
           </a>
         );
@@ -122,11 +121,12 @@ function Navigation({ mobile = false }: { mobile?: boolean }) {
 function SidebarAccount() {
   const { t } = useSettings();
   const user = useAuthUser();
+  const username = user?.username ?? user?.email;
   return (
     <a href="#/account" className="app-sidebar-account mx-4 mb-4 flex items-center gap-3 border-t border-border px-2 pt-4 transition-colors hover:text-primary" aria-label={t("nav.accountPage")}>
-      <span aria-hidden="true" className="app-account-avatar">{(user?.email?.[0] ?? "G").toLocaleUpperCase()}</span>
+      <span aria-hidden="true" className="app-account-avatar">{(username?.[0] ?? "G").toLocaleUpperCase()}</span>
       <span className="min-w-0">
-        <span className="block truncate text-sm font-semibold text-rail-text">{user?.email ?? t("nav.coordinator")}</span>
+        <span className="block truncate text-sm font-semibold text-rail-text">{username ?? t("nav.coordinator")}</span>
         <span className="block text-xs text-rail-muted">{t("nav.account")}</span>
       </span>
     </a>
@@ -135,8 +135,34 @@ function SidebarAccount() {
 
 // ── Header ─────────────────────────────────────────────────────────────────
 
-function Header({ sidebarOpen, onToggleSidebar }: { sidebarOpen: boolean; onToggleSidebar: () => void }) {
-  const { t, theme, toggleTheme } = useSettings();
+function HeaderPreferences() {
+  const { t, lang, setLang, theme, toggleTheme } = useSettings();
+  return <div className="header-preferences flex items-center gap-2">
+    <AppSelect
+      value={lang}
+      options={LANGUAGES.map((language) => ({ value: language, label: LANGUAGE_LABELS[language], triggerLabel: language.toLocaleUpperCase() }))}
+      onChange={(language) => setLang(language as Lang)}
+      ariaLabel={t("nav.language")}
+      leadingIcon={<IconGlobe className="h-[1.1rem] w-[1.1rem]" />}
+      className="app-header-control language-control-trigger shrink-0 gap-2"
+      menuClassName="language-control-menu"
+    />
+    <button type="button" onClick={toggleTheme}
+      aria-label={t(theme === "light" ? "nav.themeDark" : "nav.themeLight")}
+      title={t(theme === "light" ? "nav.themeDark" : "nav.themeLight")}
+      className="app-header-control app-theme-control shrink-0 gap-2">
+      {theme === "light" ? <IconSun className="h-[1.1rem] w-[1.1rem]" /> : <IconMoon className="h-[1.1rem] w-[1.1rem]" />}
+      <span>{t(theme === "light" ? "nav.themeLightShort" : "nav.themeDarkShort")}</span>
+    </button>
+    <CoordinatorSessionControl />
+  </div>;
+}
+
+function Header({ sidebarOpen, onToggleSidebar, mobileOpen, onToggleMobile, mobileToggleRef }: {
+  sidebarOpen: boolean; onToggleSidebar: () => void; mobileOpen: boolean; onToggleMobile: () => void;
+  mobileToggleRef: RefObject<HTMLButtonElement | null>;
+}) {
+  const { t } = useSettings();
   const route = useRoute();
   useCoordinatorLock(); // attaches the cache-clearing listener
 
@@ -165,8 +191,14 @@ function Header({ sidebarOpen, onToggleSidebar }: { sidebarOpen: boolean; onTogg
           aria-label={t(sidebarOpen ? "nav.sidebarHide" : "nav.sidebarShow")}
           aria-expanded={sidebarOpen} aria-controls="primary-sidebar"
           title={t(sidebarOpen ? "nav.sidebarHide" : "nav.sidebarShow")}
-          className="app-header-control hidden h-10 w-10 shrink-0 items-center justify-center p-0 lg:inline-flex">
+          className="app-header-control desktop-menu-toggle h-10 w-10 shrink-0 items-center justify-center p-0">
           {sidebarOpen ? <IconClose className="h-4 w-4" /> : <IconMenu className="h-4 w-4" />}
+        </button>
+        <button ref={mobileToggleRef} type="button" onClick={onToggleMobile}
+          aria-label={t(mobileOpen ? "nav.sidebarHide" : "nav.sidebarShow")}
+          aria-expanded={mobileOpen} aria-controls="mobile-navigation" aria-haspopup="dialog"
+          className="app-header-control mobile-menu-toggle h-10 w-10 shrink-0 items-center justify-center p-0">
+          {mobileOpen ? <IconClose className="h-4 w-4" /> : <IconMenu className="h-4 w-4" />}
         </button>
         <HomeLogo size={33} className="shrink-0 lg:hidden" />
 
@@ -182,19 +214,84 @@ function Header({ sidebarOpen, onToggleSidebar }: { sidebarOpen: boolean; onTogg
         </div>
 
         <NotificationControl />
-        <button type="button" onClick={toggleTheme}
-          aria-label={t(theme === "light" ? "nav.themeDark" : "nav.themeLight")}
-          title={t(theme === "light" ? "nav.themeDark" : "nav.themeLight")}
-          className="app-header-control app-theme-control shrink-0 gap-2">
-          {theme === "light" ? <IconSun className="h-[1.1rem] w-[1.1rem]" /> : <IconMoon className="h-[1.1rem] w-[1.1rem]" />}
-          <span>{t(theme === "light" ? "nav.themeLightShort" : "nav.themeDarkShort")}</span>
-        </button>
-        <div className="flex min-h-10 shrink-0 items-center">
-          <CoordinatorSessionControl />
+        <div className="desktop-header-preferences">
+          <HeaderPreferences />
         </div>
       </div>
     </header>
   );
+}
+
+function MobileNavigation({ open, onClose, triggerRef }: {
+  open: boolean; onClose: () => void; triggerRef: RefObject<HTMLButtonElement | null>;
+}) {
+  const { t } = useSettings();
+  const user = useAuthUser();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const trigger = triggerRef.current;
+    const bodyOverflow = document.body.style.overflow;
+    const rootOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
+    dialog.showModal();
+    closeRef.current?.focus();
+    const desktop = window.matchMedia("(min-width: 1024px)");
+    const closeOnDesktop = () => { if (desktop.matches) onClose(); };
+    desktop.addEventListener("change", closeOnDesktop);
+    window.addEventListener("hashchange", onClose);
+    return () => {
+      desktop.removeEventListener("change", closeOnDesktop);
+      window.removeEventListener("hashchange", onClose);
+      dialog.close();
+      document.body.style.overflow = bodyOverflow;
+      document.documentElement.style.overflow = rootOverflow;
+      trigger?.focus();
+    };
+  }, [open, onClose, triggerRef]);
+
+  return <dialog ref={dialogRef} id="mobile-navigation" className="mobile-navigation-dialog"
+    aria-label={t("nav.primary")}
+    onCancel={(event) => { event.preventDefault(); onClose(); }}
+    onKeyDown={(event) => {
+      if (event.key !== "Tab") return;
+      const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), select:not([disabled]), input:not([disabled]), [tabindex="0"]',
+      )).filter((element) => element.getClientRects().length > 0);
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (!first || !last) return;
+      const boundary = event.shiftKey ? first : last;
+      const destination = event.shiftKey ? last : first;
+      if (document.activeElement === boundary) {
+        event.preventDefault();
+        destination.focus();
+      }
+    }}
+    onClick={(event) => {
+      const target = event.target;
+      if (target === event.currentTarget || (target instanceof Element && target.closest('a[href^="#"]'))) onClose();
+    }}>
+    <div className="mobile-drawer-panel">
+      <div className="mobile-drawer-header">
+        <HomeLogo size={34} wordmark className="mobile-drawer-brand" />
+        <button ref={closeRef} type="button" className="app-header-control mobile-drawer-close"
+          aria-label={t("nav.sidebarHide")} onClick={onClose}>
+          <IconClose className="h-5 w-5" />
+        </button>
+      </div>
+      <Navigation mobile />
+      <div className="mobile-drawer-footer">
+        {user && <SidebarAccount />}
+        <HeaderPreferences />
+      </div>
+    </div>
+  </dialog>;
 }
 
 function NotificationControl() {
@@ -283,12 +380,13 @@ function NotificationControl() {
   return (
     <div ref={menuRef} className="relative shrink-0">
       <button type="button" className="app-header-control app-notification-control"
+        aria-label={t("nav.notifications")}
         aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((value) => !value)}>
         <span className="app-notification-icon">
           <IconBell className="h-4 w-4" />
           {unreadCount > 0 && <span className="app-notification-dot" aria-label={t("notifications.available")} title={t("notifications.available")} />}
         </span>
-        <span>{t("nav.notifications")}</span>
+        <span className="app-notification-label">{t("nav.notifications")}</span>
       </button>
       {open && (
         <section role="dialog" aria-label={t("nav.notifications")}
@@ -328,6 +426,18 @@ function NotificationControl() {
               switch (notification.kind) {
                 case "audit_inconsistency":
                   title = t("notifications.auditTitle"); detail = auditLines.length ? undefined : t("notifications.auditDetail"); break;
+                case "classroom_failure":
+                  title = t("notifications.classroomTitle"); detail = t("notifications.classroomDetail"); break;
+                case "drive_failure":
+                  title = t("notifications.driveTitle"); detail = t("notifications.driveDetail"); break;
+                case "forms_failure":
+                  title = t("notifications.formsTitle"); detail = t("notifications.formsDetail"); break;
+                case "invite_failure":
+                  title = t("notifications.inviteTitle"); detail = t("notifications.inviteDetail"); break;
+                case "launch_partially_failed":
+                  title = t("notifications.launchPartialTitle"); detail = t("notifications.launchPartialDetail"); break;
+                case "launch_failed":
+                  title = t("notifications.launchFailedTitle"); detail = t("notifications.launchFailedDetail"); break;
               }
               return <article key={notification.id} className={`notification-row ${notification.readAt ? "is-read" : "is-unread"}`}>
                 <button type="button" disabled={!!notification.readAt || markRead.isPending}
@@ -374,6 +484,9 @@ function Footer() {
 // ── Shell ──────────────────────────────────────────────────────────────────
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const mobileToggleRef = useRef<HTMLButtonElement>(null);
+  const closeMobile = useCallback(() => setMobileOpen(false), []);
   const [sidebarOpen, setSidebarOpen] = useState(() => {
     try { return window.localStorage.getItem("launchpad.sidebar-hidden") !== "true"; }
     catch { return true; }
@@ -396,12 +509,14 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Content column: full available width, sidebar offset on desktop */}
       <div className={`flex min-h-screen min-w-0 flex-1 flex-col transition-[padding] duration-200 ${sidebarOpen ? "lg:pl-60" : "lg:pl-0"}`}>
         <div className="sticky top-0 z-20">
-          <Header sidebarOpen={sidebarOpen} onToggleSidebar={toggleSidebar} />
-          <Navigation mobile />
+          <Header sidebarOpen={sidebarOpen} onToggleSidebar={toggleSidebar}
+            mobileOpen={mobileOpen} mobileToggleRef={mobileToggleRef}
+            onToggleMobile={() => setMobileOpen((open) => !open)} />
         </div>
         <main id="main-content" className="mx-auto w-full max-w-[100rem] flex-1 px-4 py-6 sm:px-7 lg:px-10 lg:py-8">{children}</main>
         <Footer />
       </div>
+      <MobileNavigation open={mobileOpen} onClose={closeMobile} triggerRef={mobileToggleRef} />
     </div>
   );
 }

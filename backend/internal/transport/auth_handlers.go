@@ -43,7 +43,7 @@ func (h *Handlers) Login(c echo.Context) error {
 	// in delta-seconds (RFC 9110 §10.1.2 / RFC 7231 §7.1.3).
 	throttled := h.loginThrottle
 	if throttled != nil {
-		ip, email := c.RealIP(), strings.ToLower(strings.TrimSpace(string(body.Email)))
+		ip, email := c.RealIP(), auth.LoginEmail(string(body.Email))
 		if blocked, retryAfter := throttled.blocked(ip, email); blocked {
 			seconds := int(math.Ceil(retryAfter.Seconds()))
 			if seconds < 1 {
@@ -52,7 +52,7 @@ func (h *Handlers) Login(c echo.Context) error {
 			c.Response().Header().Set("Retry-After", strconv.Itoa(seconds))
 			return &core.AppError{Code: core.CodeRateLimited, Message: "too many failed sign-in attempts; try again later"}
 		}
-		if !auth.ValidateEmail(string(body.Email)) || body.Password == "" {
+		if !auth.ValidateLogin(string(body.Email)) || body.Password == "" {
 			throttled.fail(ip, email)
 			return errUnauthorized(c)
 		}
@@ -69,7 +69,7 @@ func (h *Handlers) Login(c echo.Context) error {
 		setSessionCookie(c, session.Token, time.Until(session.ExpiresAt))
 		return c.JSON(http.StatusOK, toAuthSession(session))
 	}
-	if !auth.ValidateEmail(string(body.Email)) || body.Password == "" {
+	if !auth.ValidateLogin(string(body.Email)) || body.Password == "" {
 		return errUnauthorized(c)
 	}
 	session, err := h.auth.Login(c.Request().Context(), string(body.Email), body.Password)
@@ -197,6 +197,9 @@ func toAuthUser(id identity) gen.AuthUser {
 	// identity has none (the field is optional in the contract).
 	if id.Email != "" && strings.Contains(id.Email, "@") {
 		user.Email = ptr(openapi_types.Email(id.Email))
+	}
+	if id.Role == auth.RoleAdmin && id.Email == auth.AdministratorEmail {
+		user.Username = ptr(auth.AdministratorUsername)
 	}
 	if id.ViaBasic {
 		user.ViaBasic = ptr(true)

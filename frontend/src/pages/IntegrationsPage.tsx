@@ -1,30 +1,11 @@
-import { googleConnectUrl, useGoogleStatus, useSlackStatus } from "../lib/queries";
+import { useGoogleStatus, useSlackStatus } from "../lib/queries";
 import { useSettings } from "../i18n";
 import { Card, PageTitle, StatusBadge } from "../components/ui";
-import { apiUrl } from "../lib/api";
+import { apiUrl, authFetch } from "../lib/api";
 import { getAuthHeader } from "../lib/auth";
 import { PlatformLogo, type Platform } from "../components/PlatformLogo";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-
-// Google connect/reconnect rides the in-memory Bearer session: fetch the
-// consent URL with Accept: application/json (the API then answers JSON
-// instead of a 302) and navigate the browser there. No Basic-credentials
-// dialog, and the token never lands in a URL.
-async function connectGoogle(onFallback: () => void) {
-  try {
-    const response = await fetch(apiUrl("/api/integrations/google/connect"), {
-      headers: { ...getAuthHeader(), Accept: "application/json" },
-      cache: "no-store",
-    });
-    if (!response.ok) throw new Error(String(response.status));
-    const body = (await response.json()) as { url?: string };
-    if (!body.url) throw new Error("no url");
-    window.location.assign(body.url);
-  } catch {
-    onFallback(); // legacy navigation path (Basic dialog) still works
-  }
-}
+import { useEffect, useRef, useState } from "react";
 
 async function connectSlack() {
   const response = await fetch(apiUrl("/api/integrations/slack/connect"), {
@@ -86,6 +67,9 @@ export function IntegrationsPage() {
   const [linkingWorkspace, setLinkingWorkspace] = useState("");
   const [workspaceLinkError, setWorkspaceLinkError] = useState(false);
   const [slackConnectError, setSlackConnectError] = useState(false);
+  const [googleConnecting, setGoogleConnecting] = useState(false);
+  const [googleConnectError, setGoogleConnectError] = useState(false);
+  const googlePopup = useRef<Window | null>(null);
   const google = useGoogleStatus();
   const slack = useSlackStatus();
   const workspaces = useQuery({
@@ -108,6 +92,63 @@ export function IntegrationsPage() {
     (error as { error?: { code?: string } } | null)?.error?.code === "NOT_READY"
       ? t("integrations.notConfigured")
       : t("integrations.loadError");
+
+  useEffect(() => {
+    if (!googleConnecting) return;
+    function completed(event: MessageEvent) {
+      if (event.origin !== new URL(apiUrl("/api/integrations/google/callback"), window.location.href).origin ||
+          event.source !== googlePopup.current || event.data?.type !== "launchpad-google-connected") return;
+      googlePopup.current?.close();
+      finish();
+    }
+    function finish() {
+      googlePopup.current = null;
+      setGoogleConnecting(false);
+      void queryClient.invalidateQueries({ queryKey: ["google-status"] });
+      void queryClient.invalidateQueries({ queryKey: ["google-workspaces"] });
+    }
+    window.addEventListener("message", completed);
+    const interval = window.setInterval(() => {
+      if (googlePopup.current?.closed) finish();
+    }, 1000);
+    return () => {
+      window.removeEventListener("message", completed);
+      window.clearInterval(interval);
+    };
+  }, [googleConnecting, queryClient]);
+
+  useEffect(() => () => googlePopup.current?.close(), []);
+
+  async function connectGoogle() {
+    // Open synchronously from the click so browser popup blocking permits it.
+    const popup = window.open("about:blank", "launchpad-google", "popup,width=520,height=720");
+    if (!popup) {
+      setGoogleConnectError(true);
+      return;
+    }
+    googlePopup.current = popup;
+    setGoogleConnecting(true);
+    setGoogleConnectError(false);
+    try {
+      const response = await authFetch(apiUrl("/api/integrations/google/connect"), {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+      });
+      if (!response.ok) throw new Error("Google authorization unavailable");
+      const body = (await response.json()) as { url?: string };
+      const link = new URL(body.url ?? "");
+      if (link.origin !== "https://accounts.google.com") {
+        throw new Error("Unexpected Google authorization origin");
+      }
+      if (popup.closed) throw new Error("Google authorization window was closed");
+      popup.location.replace(link.href);
+    } catch {
+      popup.close();
+      googlePopup.current = null;
+      setGoogleConnectError(true);
+      setGoogleConnecting(false);
+    }
+  }
 
   async function setWorkspaceGoogleAccount(slackWorkspaceId: string, googleAccountId: string) {
     setLinkingWorkspace(slackWorkspaceId);
@@ -167,13 +208,18 @@ export function IntegrationsPage() {
           errorMessage={loadError(google.error)}
           action={
             !google.isError && !google.isPending ? (
-              <button
-                type="button"
-                onClick={() => void connectGoogle(() => window.location.assign(googleConnectUrl()))}
-                className="inline-block rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-on-primary transition-colors hover:bg-primary-hover"
-              >
-                {t("integrations.connectGoogleAccount")}
-              </button>
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  disabled={googleConnecting}
+                  onClick={() => void connectGoogle()}
+                  className="inline-block rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-on-primary transition-colors hover:bg-primary-hover disabled:opacity-50"
+                >
+                  {t(googleConnecting ? "integrations.checking" : "integrations.connectGoogleAccount")}
+                </button>
+                <p className="text-xs text-muted">{t("integrations.googleAccountChoice")}</p>
+                {googleConnectError && <p role="alert" className="text-xs text-danger-text">{t("integrations.googleLinkFailed")}</p>}
+              </div>
             ) : undefined
           }
         />

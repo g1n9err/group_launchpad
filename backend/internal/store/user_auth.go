@@ -111,13 +111,28 @@ func (r *Repo) CreateUserWithCredential(ctx context.Context, email, fullName, ro
 		 ON CONFLICT DO NOTHING RETURNING id, email, full_name, role, created_at`,
 		email, fullName, role).Scan(&u.ID, &u.Email, &u.FullName, &u.Role, &u.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		if existing, lookupErr := createUserRow(ctx, tx, email); lookupErr == nil {
-			return existing, &core.AppError{Code: core.CodeConflict, Message: "a user with this email already exists (role " + existing.Role + ")"}
-		} else if errors.Is(lookupErr, pgx.ErrNoRows) {
+		// Roster ingestion creates student identities without site credentials.
+		// Keep their IDs and memberships when they register an independent site
+		// account. The row lock serializes registration and credential creation.
+		err = tx.QueryRow(ctx, `SELECT id,email,full_name,role,created_at FROM users
+			WHERE lower(btrim(email))=$1 FOR UPDATE`, email).
+			Scan(&u.ID, &u.Email, &u.FullName, &u.Role, &u.CreatedAt)
+		if errors.Is(err, pgx.ErrNoRows) {
 			return auth.User{}, &core.AppError{Code: core.CodeConflict, Message: "a user with this email already exists"}
-		} else {
-			return auth.User{}, fmt.Errorf("store: create user: %w", lookupErr)
 		}
+		if err != nil {
+			return auth.User{}, fmt.Errorf("store: find existing account: %w", err)
+		}
+		var hasCredential bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_credentials WHERE user_id=$1)`, u.ID).Scan(&hasCredential); err != nil {
+			return auth.User{}, fmt.Errorf("store: check existing credential: %w", err)
+		}
+		if role != auth.RoleCoordinator || u.Role != auth.RoleStudent || hasCredential {
+			return u, &core.AppError{Code: core.CodeConflict, Message: "a user with this email already exists"}
+		}
+		err = tx.QueryRow(ctx, `UPDATE users SET full_name=$2,role=$3 WHERE id=$1
+			RETURNING id,email,full_name,role,created_at`, u.ID, fullName, role).
+			Scan(&u.ID, &u.Email, &u.FullName, &u.Role, &u.CreatedAt)
 	}
 	if err != nil {
 		return auth.User{}, fmt.Errorf("store: create user: %w", err)

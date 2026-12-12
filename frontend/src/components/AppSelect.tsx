@@ -1,7 +1,7 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-export type AppSelectOption = { value: string; label: string; disabled?: boolean };
+export type AppSelectOption = { value: string; label: string; triggerLabel?: string; disabled?: boolean };
 
 type Props = {
   value: string;
@@ -12,11 +12,12 @@ type Props = {
   className?: string;
   menuClassName?: string;
   disabled?: boolean;
+  leadingIcon?: ReactNode;
 };
 
-type PopupPosition = { left: number; top?: number; bottom?: number; width: number; maxHeight: number };
+type PopupPosition = { left: number; top?: number; bottom?: number; width: number; maxHeight: number; container: HTMLElement };
 
-export function AppSelect({ value, options, onChange, ariaLabel, placeholder, className = "", menuClassName = "", disabled }: Props) {
+export function AppSelect({ value, options, onChange, ariaLabel, placeholder, className = "", menuClassName = "", disabled, leadingIcon }: Props) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
@@ -26,11 +27,13 @@ export function AppSelect({ value, options, onChange, ariaLabel, placeholder, cl
   const [position, setPosition] = useState<PopupPosition>();
   const selectedIndex = options.findIndex((option) => option.value === value);
   const activeOption = options[activeIndex];
-  const selectedLabel = selectedIndex >= 0 ? options[selectedIndex]?.label : placeholder;
+  const selectedOption = selectedIndex >= 0 ? options[selectedIndex] : undefined;
+  const selectedLabel = selectedOption?.triggerLabel ?? selectedOption?.label ?? placeholder;
 
-  const updatePosition = () => {
-    const bounds = trigger.current?.getBoundingClientRect();
-    if (!bounds) return;
+  const updatePosition = useCallback(() => {
+    const element = trigger.current;
+    if (!element) return;
+    const bounds = element.getBoundingClientRect();
     const gap = 5;
     const roomBelow = window.innerHeight - bounds.bottom - gap;
     const roomAbove = bounds.top - gap;
@@ -40,9 +43,10 @@ export function AppSelect({ value, options, onChange, ariaLabel, placeholder, cl
       left: Math.max(8, Math.min(bounds.left, window.innerWidth - bounds.width - 8)),
       width: bounds.width,
       maxHeight,
+      container: element.closest("dialog") ?? document.body,
       ...(openBelow ? { top: Math.min(window.innerHeight - 8, bounds.bottom + gap) } : { bottom: Math.max(8, window.innerHeight - bounds.top + gap) }),
     });
-  };
+  }, [options.length]);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -54,7 +58,7 @@ export function AppSelect({ value, options, onChange, ariaLabel, placeholder, cl
       window.removeEventListener("resize", onViewportChange);
       window.removeEventListener("scroll", onViewportChange, true);
     };
-  }, [open, options.length]);
+  }, [open, updatePosition]);
 
   useEffect(() => {
     if (!open) return;
@@ -136,7 +140,7 @@ export function AppSelect({ value, options, onChange, ariaLabel, placeholder, cl
         </div>
       ))}
     </div>,
-    document.body,
+    position.container,
   ) : null;
 
   return <>
@@ -154,6 +158,7 @@ export function AppSelect({ value, options, onChange, ariaLabel, placeholder, cl
       onClick={() => open ? setOpen(false) : show()}
       onKeyDown={onKeyDown}
     >
+      {leadingIcon}
       <span className={selectedIndex < 0 ? "app-select-placeholder" : "app-select-value"}>{selectedLabel || ""}</span>
       <svg className={`app-select-chevron${open ? " is-open" : ""}`} viewBox="0 0 20 20" fill="none" aria-hidden="true">
         <path d="m5 7.5 5 5 5-5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />

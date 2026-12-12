@@ -29,11 +29,13 @@ import (
 
 // Roles (mirrors the users.role CHECK constraint, PRD §7.2).
 const (
-	RoleAdmin       = "admin"
-	RoleCoordinator = "coordinator"
-	RoleLecturer    = "lecturer"
-	RoleTA          = "ta"
-	RoleStudent     = "student"
+	RoleAdmin             = "admin"
+	RoleCoordinator       = "coordinator"
+	RoleLecturer          = "lecturer"
+	RoleTA                = "ta"
+	RoleStudent           = "student"
+	AdministratorUsername = "administrator"
+	AdministratorEmail    = "administrator@launchpad.internal"
 )
 
 // ErrInvalidCredentials is returned for every failed login — unknown email,
@@ -162,6 +164,19 @@ func ValidateEmail(email string) bool {
 	return e != "" && len(e) <= 254 && emailPattern.MatchString(e)
 }
 
+// LoginEmail resolves the reserved administrator username to its account.
+func LoginEmail(identifier string) string {
+	identifier = normalize(identifier)
+	if identifier == AdministratorUsername {
+		return AdministratorEmail
+	}
+	return identifier
+}
+
+func ValidateLogin(identifier string) bool {
+	return ValidateEmail(identifier) || normalize(identifier) == AdministratorUsername
+}
+
 // ValidRole reports whether the role exists in the PRD role model.
 func ValidRole(role string) bool {
 	switch role {
@@ -176,7 +191,7 @@ func ValidRole(role string) bool {
 // infrastructure failures surface as service errors instead (never as a
 // misleading "invalid credentials").
 func (s *Service) Login(ctx context.Context, email, password string) (Session, error) {
-	email = normalize(email)
+	email = LoginEmail(email)
 	if email == "" || password == "" {
 		bcrypt.CompareHashAndPassword([]byte(dummyHash), []byte(password)) //nolint:errcheck — timing equalization only
 		return Session{}, ErrInvalidCredentials
@@ -188,6 +203,10 @@ func (s *Service) Login(ctx context.Context, email, password string) (Session, e
 			return Session{}, ErrInvalidCredentials                            // never reveal whether the email exists
 		}
 		return Session{}, fmt.Errorf("auth: login lookup: %w", err) // infrastructure failure — NOT invalid credentials
+	}
+	if email == AdministratorEmail && user.Role != RoleAdmin {
+		bcrypt.CompareHashAndPassword([]byte(dummyHash), []byte(password)) //nolint:errcheck
+		return Session{}, ErrInvalidCredentials
 	}
 	hash, err := s.Repo.CredentialHash(ctx, user.ID)
 	if err != nil {
@@ -303,6 +322,9 @@ func (s *Service) CreateUserWithPassword(ctx context.Context, email, fullName, r
 	}
 	if !ValidRole(role) {
 		return User{}, core.Validation("invalid user data", map[string]string{"role": "unknown role: " + role})
+	}
+	if email == AdministratorEmail && role != RoleAdmin {
+		return User{}, core.Validation("invalid user data", map[string]string{"email": "this address is reserved for the administrator"})
 	}
 	hash, err := HashPassword(password)
 	if err != nil {

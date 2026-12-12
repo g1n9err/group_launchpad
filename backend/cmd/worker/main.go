@@ -71,7 +71,7 @@ func run() error {
 		slack = integrations.NewSlackChannelsService(slackGateway, repo, repo, true)
 		slack.Joins = repo // successful invites reconcile onboarding joins
 	}
-	var slackCipher *secrets.Cipher
+	var slackCipher integrations.TokenCipher
 	if cfg.TokenEncryptionKey != "" {
 		slackCipher, err = secrets.New(cfg.TokenEncryptionKey)
 		if err != nil {

@@ -25,6 +25,7 @@ services:
     environment:
       DATABASE_URL: postgres://launchpad:launchpad@postgres:5432/launchpad?sslmode=disable
       PORT: "8080"
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
       LOG_LEVEL: info
       MIGRATE_ON_BOOT: "true"
       COORDINATOR_PASSWORD: ${COORDINATOR_PASSWORD:-}

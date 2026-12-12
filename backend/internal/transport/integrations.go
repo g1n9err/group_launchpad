@@ -59,6 +59,11 @@ func (h *Handlers) GoogleCallback(c echo.Context, params gen.GoogleCallbackParam
 	if err != nil {
 		return err
 	}
+	if strings.Contains(c.Request().Header.Get(echo.HeaderAccept), "text/html") {
+		c.Response().Header().Set("Cache-Control", "no-store")
+		c.Response().Header().Set("Referrer-Policy", "no-referrer")
+		return c.HTML(http.StatusOK, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Google connected</title><body><p>Your Google account is connected. You can close this window.</p><script>if(window.opener){window.opener.postMessage({type:"launchpad-google-connected"},"*");window.close();}</script></body></html>`)
+	}
 	return c.JSON(http.StatusOK, toGoogleStatus(status))
 }
 
